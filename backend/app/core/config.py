@@ -12,8 +12,9 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./cyvanta.db"
 
-    google_api_key: str | None = None
-    gemini_model: str = "gemini-3.8-flash"
+    nvidia_api_key: str | None = None
+    nvidia_api_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = "minimaxai/minimax-m3.1-flash"
 
     model_config = SettingsConfigDict(
         env_file=".env",

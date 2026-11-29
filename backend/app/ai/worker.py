@@ -18,7 +18,7 @@ from app.ai.service import (
     AIProviderError,
     AIProviderQuotaExceeded,
     AIProviderUnavailable,
-    analyze_with_gemini,
+    analyze_with_nvidia,
 )
 from app.database.session import SessionLocal
 from app.models import AIAnalysisJob, utc_now
@@ -189,7 +189,7 @@ def process_job(db: Session, job_id: str) -> None:
         _finish_failed_job(db, job, "EXTERNAL_ANALYSIS_NOT_AUTHORIZED")
         return
     try:
-        result = analyze_with_gemini(analysis_type, evidence)
+        result = analyze_with_nvidia(analysis_type, evidence)
     except AIConfigurationError:
         _finish_failed_job(db, job, "AI_NOT_CONFIGURED")
         return
@@ -235,7 +235,7 @@ def process_claimed_job(job_id: str) -> None:
         db.close()
 
     try:
-        result = analyze_with_gemini(analysis_type, evidence)
+        result = analyze_with_nvidia(analysis_type, evidence)
         _persist_success(job_id, result)
     except AIConfigurationError:
         _persist_failure(job_id, "AI_NOT_CONFIGURED")
@@ -292,3 +292,4 @@ if __name__ == "__main__":
         run_worker()
     except KeyboardInterrupt:
         logger.info("CYVANTA AI worker stopped by operator.")
+

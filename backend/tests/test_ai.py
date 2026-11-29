@@ -141,7 +141,7 @@ def test_ai_provider_http_error_mapping(
     def fake_analyze(*args):
         raise exceptions[exception_type]("Private provider information")
 
-    monkeypatch.setattr(ai_api, "analyze_with_gemini", fake_analyze)
+    monkeypatch.setattr(ai_api, "analyze_with_nvidia", fake_analyze)
 
     headers = register_and_login(client)
     response = client.post(
@@ -162,9 +162,9 @@ def test_ai_provider_failure_does_not_bypass_authentication(client, monkeypatch)
     from app.api import ai as ai_api
 
     def should_not_run(*args):
-        pytest.fail("Unauthenticated request must not invoke Gemini")
+        pytest.fail("Unauthenticated request must not invoke NVIDIA")
 
-    monkeypatch.setattr(ai_api, "analyze_with_gemini", should_not_run)
+    monkeypatch.setattr(ai_api, "analyze_with_nvidia", should_not_run)
 
     response = client.post(
         "/api/v1/ai/analyze",
@@ -192,7 +192,7 @@ def test_ai_endpoint_blocks_external_analysis_without_org_approval(client, monke
             "advisory_only": True,
         }
 
-    monkeypatch.setattr(ai_api, "analyze_with_gemini", fake_analyze)
+    monkeypatch.setattr(ai_api, "analyze_with_nvidia", fake_analyze)
     headers = register_and_login(client, enable_external=False)
 
     response = client.post(
@@ -227,4 +227,6 @@ def test_external_analysis_policy_requires_owner_role(client):
     )
 
     assert response.status_code == 403
+
+
 

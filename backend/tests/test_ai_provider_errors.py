@@ -1,65 +1,71 @@
-from google.genai.errors import APIError
+﻿import pytest
 
-from app.ai.service import _is_quota_exhaustion, _is_temporary_provider_failure
-
-
-def make_error(code=429, status="RESOURCE_EXHAUSTED", message="Provider request failed", details=None):
-    return APIError(code, {"error": {
-        "code": code, "status": status, "message": message, "details": details or []
-    }})
-
-
-def quota_failure(description, quota_id=""):
-    return {
-        "@type": "type.googleapis.com/google.rpc.QuotaFailure",
-        "violations": [{
-            "subject": "project",
-            "description": description,
-            "quotaId": quota_id,
-        }],
-    }
+from app.ai import service
+from app.ai.service import (
+    AIProviderError,
+    AIProviderQuotaExceeded,
+    AIProviderUnavailable,
+)
 
 
-def test_daily_quota_is_detected_as_terminal():
-    error = make_error(details=[quota_failure("Daily request quota exceeded", "requestsPerDay")])
-    assert _is_quota_exhaustion(error) is True
+@pytest.mark.parametrize(
+    ("status_code", "expected_error"),
+    [
+        (429, AIProviderQuotaExceeded),
+        (408, AIProviderUnavailable),
+        (500, AIProviderUnavailable),
+        (502, AIProviderUnavailable),
+        (503, AIProviderUnavailable),
+        (504, AIProviderUnavailable),
+        (400, AIProviderError),
+        (401, AIProviderError),
+        (403, AIProviderError),
+    ],
+)
+def test_nvidia_http_status_mapping(monkeypatch, status_code, expected_error):
+    monkeypatch.setattr(service.settings, "nvidia_api_key", "test-key")
+    monkeypatch.setattr(
+        service.httpx,
+        "post",
+        lambda *args, **kwargs: type("FakeResponse", (), {"status_code": status_code})(),
+    )
 
+    with pytest.raises(expected_error):
+        service.analyze_with_nvidia("security_review", "Test evidence")
 
-def test_per_minute_quota_is_retryable_not_terminal():
-    error = make_error(details=[quota_failure("Requests per minute quota exceeded", "requestsPerMinute")])
-    assert _is_quota_exhaustion(error) is False
-    assert _is_temporary_provider_failure(error) is True
+def test_nvidia_success_parses_result_and_enforces_review_flags(monkeypatch):
+    monkeypatch.setattr(service.settings, "nvidia_api_key", "test-key")
 
+    class FakeResponse:
+        status_code = 200
 
-def test_ambiguous_resource_exhausted_is_retryable():
-    error = make_error(message="Quota exceeded")
-    assert _is_quota_exhaustion(error) is False
-    assert _is_temporary_provider_failure(error) is True
+        @staticmethod
+        def json():
+            return {
+                "choices": [
+                    {
+                        "message": {
+                            "content": (
+                                '{"summary":"Mock defensive analysis result.",'
+                                '"findings":[],"limitations":[] ,'
+                                '"requires_human_review":false,"advisory_only":true}'
+                            )
+                        }
+                    }
+                ]
+            }
 
+    monkeypatch.setattr(
+        service.httpx,
+        "post",
+        lambda *args, **kwargs: FakeResponse(),
+    )
 
-def test_plain_429_is_retryable():
-    error = make_error(message="Too many requests")
-    assert _is_quota_exhaustion(error) is False
-    assert _is_temporary_provider_failure(error) is True
+    result = service.analyze_with_nvidia(
+        "security_review",
+        "Mock evidence for a successful provider response.",
+    )
 
-
-def test_gateway_timeout_is_retryable():
-    error = make_error(504, "GATEWAY_TIMEOUT", "Gateway timeout")
-    assert _is_quota_exhaustion(error) is False
-    assert _is_temporary_provider_failure(error) is True
-
-
-def test_service_unavailable_is_retryable():
-    error = make_error(503, "UNAVAILABLE", "Service unavailable")
-    assert _is_temporary_provider_failure(error) is True
-
-
-def test_invalid_argument_is_not_retryable():
-    error = make_error(400, "INVALID_ARGUMENT", "Invalid request")
-    assert _is_quota_exhaustion(error) is False
-    assert _is_temporary_provider_failure(error) is False
-
-
-def test_daily_quota_id_is_detected():
-    error = make_error(details=[quota_failure("Quota exceeded", "generateRequestsPerDayPerProject")])
-    assert _is_quota_exhaustion(error) is True
+    assert result.summary == "Mock defensive analysis result."
+    assert result.requires_human_review is True
+    assert result.advisory_only is True

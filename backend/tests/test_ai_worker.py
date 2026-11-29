@@ -1,4 +1,4 @@
-from datetime import timedelta
+﻿from datetime import timedelta
 
 import pytest
 from sqlalchemy import create_engine
@@ -104,7 +104,7 @@ def test_process_job_saves_advisory_result_and_clears_evidence(db, monkeypatch):
         assert "outdated TLS" in evidence_text
         return valid_result()
 
-    monkeypatch.setattr(worker, "analyze_with_gemini", fake_analyze)
+    monkeypatch.setattr(worker, "analyze_with_nvidia", fake_analyze)
     worker.process_job(db, job.id)
 
     db.refresh(job)
@@ -122,7 +122,7 @@ def test_process_job_records_safe_provider_failure_and_clears_evidence(db, monke
     def fake_analyze(*args):
         raise AIProviderUnavailable("private provider detail must not be stored")
 
-    monkeypatch.setattr(worker, "analyze_with_gemini", fake_analyze)
+    monkeypatch.setattr(worker, "analyze_with_nvidia", fake_analyze)
     worker.process_job(db, job.id)
 
     db.refresh(job)
@@ -150,9 +150,9 @@ def test_process_job_does_not_call_provider_without_evidence(db, monkeypatch):
     job = create_job(db, evidence=None)
 
     def should_not_run(*args):
-        pytest.fail("Gemini must not be called without evidence")
+        pytest.fail("NVIDIA must not be called without evidence")
 
-    monkeypatch.setattr(worker, "analyze_with_gemini", should_not_run)
+    monkeypatch.setattr(worker, "analyze_with_nvidia", should_not_run)
     worker.process_job(db, job.id)
 
     db.refresh(job)
@@ -186,7 +186,7 @@ def test_complete_durable_retry_lifecycle(db, monkeypatch):
             raise response
         return response
 
-    monkeypatch.setattr(worker, "analyze_with_gemini", mocked_provider)
+    monkeypatch.setattr(worker, "analyze_with_nvidia", mocked_provider)
 
     # Attempt 1: temporary failure, schedule 30-second retry.
     assert worker.claim_next_job(db) == job.id
@@ -238,3 +238,5 @@ def test_complete_durable_retry_lifecycle(db, monkeypatch):
     assert job.result_json["requires_human_review"] is True
 
     assert responses == []
+
+

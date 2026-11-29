@@ -12,13 +12,38 @@ from app.ai.service import (
     AIProviderError,
     AIProviderQuotaExceeded,
     AIProviderUnavailable,
-    analyze_with_gemini,
+    analyze_with_nvidia,
 )
 from app.models import AIExternalAnalysisPolicy, AuditLog
 from app.security.dependencies import get_current_membership
 from app.database.session import get_db
 
 router = APIRouter(prefix="/ai", tags=["AI Intelligence"])
+
+
+@router.get("/external-analysis-policy")
+def get_external_analysis_policy(
+    membership=Depends(get_current_membership),
+    db: Session = Depends(get_db),
+):
+    """Return the external AI analysis policy for the current organization."""
+    policy = (
+        db.query(AIExternalAnalysisPolicy)
+        .filter(
+            AIExternalAnalysisPolicy.organization_id
+            == membership.organization_id
+        )
+        .first()
+    )
+
+    return {
+        "organization_id": membership.organization_id,
+        "external_analysis_enabled": bool(
+            policy and policy.external_analysis_enabled
+        ),
+        "approved_by": policy.approved_by if policy else None,
+        "approved_at": policy.approved_at if policy else None,
+    }
 
 
 class ExternalAnalysisPolicyUpdate(BaseModel):
@@ -102,7 +127,7 @@ def analyze(
         )
 
     try:
-        return analyze_with_gemini(data.analysis_type, data.evidence_text)
+        return analyze_with_nvidia(data.analysis_type, data.evidence_text)
     except AIConfigurationError:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -111,12 +136,12 @@ def analyze(
     except AIProviderQuotaExceeded:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Gemini daily quota is exhausted. Check provider quota before retrying.",
+            detail="NVIDIA quota is exhausted. Check provider quota before retrying.",
         )
     except AIProviderUnavailable:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Gemini is temporarily busy or unavailable. Please try again shortly.",
+            detail="NVIDIA is temporarily busy or unavailable. Please try again shortly.",
             headers={"Retry-After": "30"},
         )
     except AIProviderError:
@@ -124,3 +149,5 @@ def analyze(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="AI analysis could not be completed. Please try again later.",
         )
+
+
