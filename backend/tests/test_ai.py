@@ -1,4 +1,4 @@
-﻿import pytest
+import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -227,6 +227,37 @@ def test_external_analysis_policy_requires_owner_role(client):
     )
 
     assert response.status_code == 403
+# CYVANTA_AI_SUCCESS_API_TEST
+def test_ai_endpoint_returns_advisory_result_when_enabled(client, monkeypatch):
+    from app.api import ai as ai_api
 
+    def fake_analyze(analysis_type, evidence_text):
+        assert analysis_type == "security_finding"
+        assert "synthetic API test evidence" in evidence_text
+        return AnalysisResult.model_validate({
+            "summary": "The synthetic evidence describes a possible configuration weakness.",
+            "findings": [],
+            "limitations": ["This is a mocked test; no live verification was performed."],
+            "requires_human_review": True,
+            "advisory_only": True,
+        })
 
+    monkeypatch.setattr(ai_api, "analyze_with_nvidia", fake_analyze)
+    headers = register_and_login(client, enable_external=True)
 
+    response = client.post(
+        "/api/v1/ai/analyze",
+        headers=headers,
+        json={
+            "analysis_type": "security_finding",
+            "evidence_text": "This is synthetic API test evidence for a configuration review.",
+        },
+    )
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["requires_human_review"] is True
+    assert payload["advisory_only"] is True
+    assert payload["summary"] == (
+        "The synthetic evidence describes a possible configuration weakness."
+    )
